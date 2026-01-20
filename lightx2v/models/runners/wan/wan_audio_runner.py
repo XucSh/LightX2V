@@ -672,7 +672,7 @@ class WanAudioRunner(WanRunner):  # type:ignore
 
             self.va_controller.start()
             self.init_run()
-            if self.config.get("compile", False) and hasattr(self.model, "comple"):
+            if self.config.get("compile", False) and hasattr(self.model, "compile"):
                 self.model.select_graph_for_compile(self.input_info)
             # steam audio input, video segment num is unlimited
             self.video_segment_num = 1000000
