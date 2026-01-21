@@ -115,6 +115,8 @@ class BaseRunner(ABC):
             _, self.vae_decoder = self.load_vae()
         return self.vae_decoder
 
+    # 分段是为了支持长视频生成。当视频长度超过模型单次能处理的帧数时，
+    # 需要分成多个 segment 迭代生成，并在 segment 之间做帧重叠（overlap）来保证时序连贯性
     def get_video_segment_num(self):
         self.video_segment_num = 1
 

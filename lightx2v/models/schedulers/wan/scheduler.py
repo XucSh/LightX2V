@@ -49,20 +49,36 @@ class WanScheduler(BaseScheduler):
         return freqs
 
     def prepare(self, seed, latent_shape, image_encoder_output=None):
+        # Wan2.2 的 I2V/S2V 任务需要将输入图像的 VAE 编码结果注入到首帧
         if self.config["model_cls"] == "wan2.2" and self.config["task"] in ["i2v", "s2v"]:
             self.vae_encoder_out = image_encoder_output["vae_encoder_out"]
 
+        # 生成初始 latent（噪声）
         self.prepare_latents(seed, latent_shape, dtype=torch.float32)
 
+        # 训练时：从图像逐步加噪，告诉模型当前 t 时刻加了多少噪声
+        # x_t = alpha_t * x_0 + sigma_t * noise
+        # 推理时：从噪声逐步去噪（反向），告诉去噪算法当前噪声水平，以便正确更新 latent
+        # x_{t-1} = f(x_t, predicted_noise, alpha_t, sigma_t)
+        # 推理只有 x_t，sigma_t(噪声调度表纪录，） DiT 用于预测 noise)
+        # noise_pred = DiT(x_t, t)  # 预测那个具体的 noise 张量
+        # x_0_pred = (x_t - sigma_t * noise_pred) / alpha_t  # 恢复原图
+        
+        # 计算噪声调度参数
         alphas = np.linspace(1, 1 / self.num_train_timesteps, self.num_train_timesteps)[::-1].copy()
         sigmas = 1.0 - alphas
         sigmas = torch.from_numpy(sigmas).to(dtype=torch.float32)
 
+        # shift 参数用于调整噪声分布
         sigmas = self.shift * sigmas / (1 + (self.shift - 1) * sigmas)
 
         self.sigmas = sigmas
         self.timesteps = sigmas * self.num_train_timesteps
 
+        # 初始化多步求解器状态
+        # DiT 预测的是"方向"（噪声/速度），求解器负责"走多远"
+        # DiT 预测的是 噪声 ε 或 速度 v，而不是最终图像
+        # 扩散模型本质上是求解一个微分方程dx/dt = f(x, t)， DiT 只是预测了 f(x, t) 的值，而求解器决定如何用这个值来更新 x
         self.model_outputs = [None] * self.solver_order
         self.timestep_list = [None] * self.solver_order
         self.last_sample = None
@@ -70,9 +86,17 @@ class WanScheduler(BaseScheduler):
         self.sigmas = self.sigmas.to("cpu")
         self.sigma_min = self.sigmas[-1].item()
         self.sigma_max = self.sigmas[0].item()
-
+        # 根据推理步数（如 30 步），从完整调度表中采样出对应的时间步序列
+        # 训练时扩散了 1000 步：t = [0, 1, 2, ..., 999]
+        # 但推理不需要每一步都算，只需采样关键时间点：
+        # x_T (纯噪声)
+        # │
+        # ├──► t=967: DiT预测 → 求解器更新 → x_{t-1}
+        # ├──► t=933: DiT预测 → 求解器更新 → x_{t-1}
+        # ├──► ...
+        # └──► t=0: 得到最终 x_0 (生成结果)
         self.set_timesteps(self.infer_steps, device=AI_DEVICE, shift=self.sample_shift)
-
+        # 预计算 3D RoPE 位置编码
         self.cos_sin = self.prepare_cos_sin((latent_shape[1] // self.patch_size[0], latent_shape[2] // self.patch_size[1], latent_shape[3] // self.patch_size[2]))
 
     def prepare_cos_sin(self, grid_sizes):
@@ -117,7 +141,9 @@ class WanScheduler(BaseScheduler):
         return cos_sin
 
     def prepare_latents(self, seed, latent_shape, dtype=torch.float32):
+        # 1. 创建可复现的随机数生成器
         self.generator = torch.Generator(device=AI_DEVICE).manual_seed(seed)
+        # 2. 生成初始高斯噪声
         self.latents = torch.randn(
             latent_shape[0],
             latent_shape[1],
@@ -127,8 +153,10 @@ class WanScheduler(BaseScheduler):
             device=AI_DEVICE,
             generator=self.generator,
         )
+        # 3. Wan2.2 I2V/S2V 任务专用：融合首帧 latent
         if self.config["model_cls"] == "wan2.2" and self.config["task"] in ["i2v", "s2v"]:
             self.mask = masks_like(self.latents, zero=True)
+            # 首帧用 VAE 编码结果，其余帧用随机噪声
             self.latents = (1.0 - self.mask) * self.vae_encoder_out + self.mask * self.latents
 
     def set_timesteps(
