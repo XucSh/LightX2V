@@ -356,7 +356,11 @@ class QwenImageRunner(DefaultRunner):
         self.input_info.image_shapes = image_shapes
 
     def init_scheduler(self):
-        self.scheduler = QwenImageScheduler(self.config)
+        if self.config.get("feature_caching") == "Tea":
+            from lightx2v.models.schedulers.qwen_image.feature_caching.scheduler import QwenImageSchedulerCaching
+            self.scheduler = QwenImageSchedulerCaching(self.config)
+        else:
+            self.scheduler = QwenImageScheduler(self.config)
 
     def get_encoder_output_i2v(self):
         pass

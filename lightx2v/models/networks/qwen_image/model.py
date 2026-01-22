@@ -78,8 +78,11 @@ class QwenImageTransformerModel:
     def _init_infer_class(self):
         if self.config["feature_caching"] == "NoCaching":
             self.transformer_infer_class = QwenImageTransformerInfer if not self.cpu_offload else QwenImageOffloadTransformerInfer
+        elif self.config["feature_caching"] == "Tea":
+            from .infer.feature_caching.transformer_infer import QwenImageTransformerInferTeaCaching
+            self.transformer_infer_class = QwenImageTransformerInferTeaCaching
         else:
-            assert NotImplementedError
+            raise NotImplementedError(f"Unsupported feature_caching type: {self.config['feature_caching']}")
         self.pre_infer_class = QwenImagePreInfer
         self.post_infer_class = QwenImagePostInfer
 
