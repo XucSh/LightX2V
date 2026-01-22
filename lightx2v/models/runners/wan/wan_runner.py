@@ -266,7 +266,9 @@ class WanRunner(DefaultRunner):
                 context_null = torch.stack([torch.cat([u, u.new_zeros(self.config["text_len"] - u.size(0), u.size(1))]) for u in context_null])
                 text_encoder_output = {"context_null": context_null}
         else:
+            # T5 编码器编码
             context = self.text_encoders[0].infer([prompt])
+            # 进行零填充
             context = torch.stack([torch.cat([u, u.new_zeros(self.config["text_len"] - u.size(0), u.size(1))]) for u in context])
             if self.config.get("enable_cfg", False):
                 context_null = self.text_encoders[0].infer([neg_prompt])
