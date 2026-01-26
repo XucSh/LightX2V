@@ -22,6 +22,7 @@ class WanPreInfer:
     def set_scheduler(self, scheduler):
         self.scheduler = scheduler
 
+    # 是 DiT 模型的前处理阶段，负责将原始输入转换为 Transformer 可以处理的格式。
     @torch.no_grad()
     def infer(self, weights, inputs, kv_start=0, kv_end=0):
         x = self.scheduler.latents
@@ -31,12 +32,15 @@ class WanPreInfer:
             t_r = self.scheduler.timestep_input_r
 
         if self.scheduler.infer_condition:
+            # 条件推理：使用真实 prompt
             context = inputs["text_encoder_output"]["context"]
         else:
+            # 无条件推理：使用空 prompt
             context = inputs["text_encoder_output"]["context_null"]
 
         if self.task in ["i2v", "flf2v", "animate", "s2v"]:
             if self.config.get("use_image_encoder", True):
+                # CLIP 图像特征
                 clip_fea = inputs["image_encoder_output"]["clip_encoder_out"]
 
             if self.config.get("changing_resolution", False):
@@ -54,6 +58,7 @@ class WanPreInfer:
                 x = torch.cat([x, y], dim=0)
 
         # embeddings
+        # 做卷积操作, 将图像编码为 transform 的输入序列
         x = weights.patch_embedding.apply(x.unsqueeze(0))
 
         if hasattr(self, "after_patch_embedding"):

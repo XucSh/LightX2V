@@ -418,7 +418,10 @@ class WanScheduler(BaseScheduler):
 
     def step_pre(self, step_index):
         super().step_pre(step_index)
+        # 准备 timestep_input：从时间步序列中取出当前步的时间步值，这个值会传给 DiT 模型，告诉它当前的噪声水平
         self.timestep_input = torch.stack([self.timesteps[self.step_index]])
+        # Wan2.2 I2V/S2V 特殊处理：对于图生视频任务，需要根据 mask 调整 timestep 的形状。
+        # 因为首帧是从图像 VAE 编码而来（不需要去噪），只有后续帧需要完整去噪，所以 timestep 需要和这个 mask 相乘
         if self.config["model_cls"] == "wan2.2" and self.config["task"] in ["i2v", "s2v"]:
             self.timestep_input = (self.mask[0][:, ::2, ::2] * self.timestep_input).flatten()
 
